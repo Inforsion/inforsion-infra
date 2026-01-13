@@ -1,0 +1,111 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: inforsion-mysql
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-inforsion_db}
+      MYSQL_USER: ${DB_USERNAME:-inforsion_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-inforsion_password}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - inforsion-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+
+  mongodb:
+    image: mongo:7.0
+    container_name: inforsion-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: adminpassword
+      MONGO_INITDB_DATABASE: inforsion_ocr_db
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongo-init:/docker-entrypoint-initdb.d
+    networks:
+      - inforsion-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      timeout: 20s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: inforsion-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - inforsion-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      timeout: 3s
+      retries: 5
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  app:
+    image: ${DOCKER_IMAGE:-your-dockerhub-username/inforsion-server}:${DOCKER_TAG:-latest}
+    container_name: inforsion-app
+    pull_policy: always
+    environment:
+      # 로컬 MySQL 설정 (도커)
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-inforsion_db}
+      DB_USERNAME: ${DB_USERNAME:-inforsion_user}
+      DB_PASSWORD: ${DB_PASSWORD:-inforsion_password}
+      # MongoDB 설정
+      MONGODB_HOST: mongodb
+      MONGODB_PORT: 27017
+      MONGODB_DATABASE: inforsion_ocr_db
+      MONGODB_USERNAME: admin
+      MONGODB_PASSWORD: adminpassword
+      SPRING_PROFILES_ACTIVE: docker
+      # AWS 설정
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_REGION: ${AWS_REGION:-ap-southeast-2}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      # 네이버 OCR 설정
+      NAVER_OCR_API_URL: ${NAVER_OCR_API_URL}
+      NAVER_OCR_SECRET_KEY: ${NAVER_OCR_SECRET_KEY}
+      # Redis 설정
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # 카카오 API 설정
+      KAKAO_ADDRESS_SEARCH_URL: ${KAKAO_ADDRESS_SEARCH_URL}
+      KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY}
+      KAKAO_ADDRESS_DEFAULT_SIZE: ${KAKAO_ADDRESS_DEFAULT_SIZE:-10}
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - inforsion-network
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  mongodb_data:
+  redis_data:
+
+networks:
+  inforsion-network:
+    driver: bridge
